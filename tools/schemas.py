@@ -122,7 +122,7 @@ def schema():
         "Pendant les tests : ESP alimenté par l'USB, J1.1 (Vpwr) NON relié. Vpwr se branche en dernier, après la mesure de courant (TUTORIEL, étape 9).",
         halign="left", fontsize=10))
     d.add(elm.Label().at((-1.6, -12.2)).label(
-        "R1/R2 : 5 V × 10/(5+10) ≈ 3,3 V sur GPIO7.   GPIO10 = 1 → Q1 conduit → BRC à 0 V (réveil).   Brochage de J1 déduit de la spec : 3/4 et 5/7 à confirmer au multimètre.",
+        "R1/R2 : 5 V × 10/(5+10) ≈ 3,3 V sur GPIO7.   GPIO10 = 1 → Q1 conduit → BRC à 0 V (réveil).   Identifier tous les fils de J1 avant de raccorder les signaux.",
         halign="left", fontsize=10, color="#555555"))
     return d
 

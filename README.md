@@ -1,9 +1,9 @@
 # OpenRobots — Aérobot ESP
 
 <!-- progression:debut -->
-<p align="center"><img src="docs/progression.svg" alt="Progression du projet : 47 %, 7 étapes sur 15" width="100%"></p>
+<p align="center"><img src="docs/progression.svg" alt="Progression du projet : 53 %, 8 étapes sur 15" width="100%"></p>
 
-**Avancement : 47 %** `█████████░░░░░░░░░░░` 7 étapes sur 15 (Conception 7/7 · Mesures 0/2 · Essais 0/4 · Montage 0/2). Prochaine étape : acheter le multimètre et le reste du matériel. Détail : [Feuille de route](#feuille-de-route).
+**Avancement : 53 %** `███████████░░░░░░░░░` 8 étapes sur 15 (Conception 7/7 · Mesures 0/2 · Essais 1/4 · Montage 0/2). Prochaine étape : acheter le multimètre et le reste du matériel. Détail : [Feuille de route](#feuille-de-route).
 <!-- progression:fin -->
 
 Libérer un **Roomba 696** (surnommé **Dimitri**) du cloud iRobot. Un ESP32-C3 se branche sur le port série du robot (l'« Open Interface »), tourne sous **ESPHome** et s'intègre à **Home Assistant**. On récupère le contrôle local, un planning, une manette, et une carte approximative de la pièce. Tout reste à la maison, sans compte iRobot.
@@ -19,8 +19,8 @@ Libérer un **Roomba 696** (surnommé **Dimitri**) du cloud iRobot. Un ESP32-C3 
 | Repérage du port série | fait (photos) | oui |
 | Brochage du port | déduit de la spec | **non**, à confirmer au multimètre |
 | Boîtier 3D | dessiné, compilé, STL prêts | **non**, pas encore imprimé |
-| Firmware ESPHome + composant `roomba_oi` | écrit | **non**, jamais compilé |
-| Home Assistant (aspirateur, planning, tableau de bord, manette) | écrit | **non** |
+| Firmware ESPHome + composant `roomba_oi` | compilé avec ESPHome 2025.8.4 | **non** |
+| Home Assistant (aspirateur, planning, tableau de bord, manette) | configuration validée et arrêts testés avec des entités simulées | **non** |
 | Carte (mapper) | écrit, testé | en simulation seulement |
 
 ## Sommaire
@@ -74,7 +74,7 @@ flowchart LR
 - **Position (x, y, θ).** La distance vient des encodeurs des roues (environ 0,44 mm par impulsion), le cap vient du **gyroscope MPU6050**. Quand le pare-chocs touche un mur de face, le firmware recale le cap sur un multiple de 90° (pièce supposée rectangulaire). La position revient à zéro quand le robot est immobile sur sa base.
 - **Home Assistant** voit un vrai aspirateur (`vacuum.aerobot`) avec planning, seuils de batterie et notifications.
 - **La carte** est construite par une petite app Python (AppDaemon) à partir de la position et des collisions, puis renvoyée à Home Assistant comme image.
-- **La manette** passe le robot en mode **Safe** et envoie des commandes environ 10 fois par seconde. Sans commande pendant **400 ms**, les moteurs s'arrêtent ; après **30 s** sans commande, le robot repasse en Passive pour pouvoir recharger.
+- **La manette** passe le robot en mode **Safe** et envoie des commandes environ 10 fois par seconde. Au relâchement, après **400 ms** sans commande ou après **250 ms** sans trame de télémétrie valide, l’ESP envoie un arrêt et demande le retour en Passive.
 
 ## Matériel
 
@@ -96,7 +96,7 @@ Liste détaillée : [`hardware/WIRING.md`](hardware/WIRING.md) et [`TUTORIEL.md`
 
 | ESP32-C3 | Relié à | Détail |
 |---|---|---|
-| GPIO6 (TX) | broche 3 du robot (RXD) | direct : un niveau haut de 3,3 V suffit au robot |
+| GPIO6 (TX) | broche 3 du robot (RXD) | compatibilité du niveau haut 3,3 V à confirmer sur le 696 |
 | GPIO7 (RX) | broche 4 du robot (TXD) | **par un diviseur 5 kΩ / 10 kΩ** : le robot sort du 5 V |
 | GPIO10 | broche 5 du robot (BRC) | par un transistor NPN (base via 1 kΩ) ; GPIO10 à 1 met BRC à 0 V |
 | GPIO4 / GPIO3 | MPU6050 SDA / SCL | I2C à 400 kHz, MPU alimenté en 3,3 V |
@@ -130,10 +130,6 @@ Dimitri a quand même été démonté assez largement (batterie, brosse latéral
 
 ### Brochage
 
-<p align="center">
-  <img src="hardware/brochage_port_dimitri.png" alt="Brochage du port série de Dimitri, broches 1 à 7" width="70%">
-</p>
-
 | Broche | Nom | Rôle |
 |---|---|---|
 | 1, 2 | Vpwr | batterie non régulée, environ 16 V (fusible 200 mA) : ne jamais relier à autre chose |
@@ -142,7 +138,7 @@ Dimitri a quand même été démonté assez largement (batterie, brosse latéral
 | 5 | BRC | réveil / anti-veille |
 | 6, 7 | GND | masse |
 
-La numérotation vient du schéma de la spec iRobot (p. 3) posé sur la photo. **Sûr** : 1 et 2 (Vpwr) et 6 (GND). **À confirmer au multimètre** : 3/4 et 5/7 peuvent être inversés si le schéma de la spec est une vue de dessous. En attendant, ne rien brancher dans 1 et 2, alimenter l'ESP en USB, ne prendre la masse que sur 6 et essayer 3/4 dans les deux sens. Détails : [`hardware/WIRING.md`](hardware/WIRING.md) et [`docs/ETAT_AVANCEMENT.md`](docs/ETAT_AVANCEMENT.md).
+La spec iRobot (p. 3) montre la **prise femelle vue de dessus**. Confirme les masses, Vpwr et les signaux sur ton câble avant de raccorder l’ESP. **Ne permute pas les fils série pour essayer**. Le TX 5 V du Roomba pourrait se retrouver relié directement à la sortie GPIO6 de l’ESP. Voir [le repère de la prise](hardware/WIRING.md) et [le protocole de mesure](TUTORIEL.md#6-mesures-de-sécurité-au-multimètre).
 
 ## Le boîtier
 
@@ -157,7 +153,7 @@ Toute l'électronique tient dans un boîtier imprimé en 3D **posé sur le dessu
 
 | Caractéristique | Valeur |
 |---|---|
-| Encombrement | 56 × 88 mm, 22 mm de haut avec les pieds |
+| Encombrement | 56 × 93 mm pour le boîtier, environ 22 mm au-dessus du capot central |
 | Forme | bords intérieur et extérieur en arc, qui suivent le robot (rayon 56 à 144 mm) |
 | Hauteur du robot avec le boîtier | ≈ 109 mm (93 mm sans) |
 | Fixation | 4 cales imprimées à part (2 de 2 mm, 2 de 5,2 mm) + adhésif double face épais (type VHB) |
@@ -214,7 +210,7 @@ Fichiers : [`firmware/roomba.yaml`](firmware/roomba.yaml) et le composant C++ [`
 | Réglages | Recalage sur les murs (interrupteur), Mode manuel (interrupteur), Vitesse max manuelle (50 à 400 mm/s, 200 par défaut) |
 | Actions | `drive` (vitesse de chaque roue en mm/s), `drive_xy` (avance et virage entre -1 et 1), `manual_mode` |
 
-L'entité **Activité** vaut `cleaning`, `manual`, `returning`, `docked`, `charging`, `idle` ou `asleep`.
+L'entité **Activité** vaut `cleaning`, `manual`, `returning`, `docked`, `charging`, `idle`, `paused` ou `asleep`.
 
 ## Home Assistant
 
@@ -229,8 +225,8 @@ Fichiers : [`ha/aerobot_package.yaml`](ha/aerobot_package.yaml) (package), [`ha/
 |---|---|---|
 | Démarrage planifié | début d'une plage du planning, robot sur la base ou inactif, batterie suffisante | lance le nettoyage |
 | Planning impossible | début d'une plage alors que le robot dort | notification : « appuie une fois sur CLEAN » |
-| Batterie critique | batterie sous le seuil pendant un nettoyage | retour à la base |
-| Fin de cycle | robot inactif hors de la base depuis 20 s après un nettoyage | retour à la base |
+| Batterie critique | batterie déjà sous le seuil au démarrage ou qui passe sous le seuil pendant un nettoyage | retour à la base |
+| Fin de cycle | robot inactif hors base depuis 20 s après une fin de nettoyage, avec le flux actif | retour à la base |
 | Robot injoignable | plus de flux capteur depuis 15 min hors de la base | notification : vérifier qu'il n'est pas bloqué |
 
 Le tableau de bord regroupe la carte, l'état, la manette et les réglages. Installation pas à pas : [`TUTORIEL.md`](TUTORIEL.md), sections 12 à 14.
@@ -270,8 +266,8 @@ L'ordre recommandé, du moins risqué au plus engageant. Le [`TUTORIEL.md`](TUTO
    esphome run roomba.yaml
    ```
    **Ne jamais publier `secrets.yaml`** (il est dans le `.gitignore`).
-3. **Confirmer le brochage au multimètre**, batterie retirée (TUTORIEL, section 6).
-4. **Premier dialogue** : ESP en USB, seulement TX, RX, BRC et masse reliés au robot. Vérifier que « Flux robot actif » passe à `on`, puis lire la version du firmware du robot.
+3. **Confirmer le brochage au multimètre**, batterie retirée pour la continuité (TUTORIEL, section 6).
+4. **Premier dialogue** : ESP en USB, fils série et masse identifiés. Vérifier le flux de capteurs avant d’essayer un ordre de déplacement. Ajouter ensuite le BRC vérifié si nécessaire.
 5. **Mesurer le courant** sur Vpwr (doit rester sous 200 mA), puis alimenter l'ESP par le robot.
 6. **Imprimer le gabarit**, caler la position du port, puis imprimer et monter le boîtier.
 7. **Home Assistant** : copier `ha/aerobot_package.yaml` dans `/config/packages/aerobot.yaml`, ajouter la vue du tableau de bord et la ressource de la manette.
@@ -296,7 +292,7 @@ La barre de progression en haut de la page se calcule à partir de cette liste. 
 - [ ] Confirmer le brochage au multimètre
 
 **Essais**
-- [ ] Compiler le firmware et corriger les erreurs
+- [x] Compiler le firmware et corriger les erreurs
 - [ ] Banc d'essai : flux de capteurs, commandes
 - [ ] Lire la version du firmware du robot (réveil par BRC possible ou non)
 - [ ] Mesurer le courant, alimenter l'ESP depuis le robot
@@ -309,7 +305,7 @@ La barre de progression en haut de la page se calcule à partir de cette liste. 
 
 | Symptôme | Cause probable | Remède |
 |---|---|---|
-| « Flux robot actif » reste à `off` | TX et RX inversés, robot endormi | croiser TX/RX (broches 3 et 4), appuyer sur CLEAN, bouton « Réveiller » |
+| « Flux robot actif » reste à `off` | TX et RX inversés, robot endormi | vérifier le câblage et les tensions, appuyer sur CLEAN ou utiliser « Réveiller » |
 | Home Assistant ne trouve pas l'appareil | Wi-Fi 5 GHz, mauvais identifiants | l'ESP32-C3 ne parle qu'en 2,4 GHz ; ajouter l'appareil par son IP (port 6053) |
 | Tension de batterie absurde | mauvais niveau ou diviseur | mesurer TX (5 V) et le milieu du diviseur (~3,3 V) |
 | L'ESP redémarre en boucle | pic de courant | condensateur, Mini360 bien à 5,0 V, mesure du courant |
@@ -335,9 +331,9 @@ Tableau complet : [`TUTORIEL.md`](TUTORIEL.md), section 17.
 
 ## Limites connues
 
-- **Rien n'a encore tourné sur le vrai robot** : le firmware n'a jamais été compilé, la config Home Assistant jamais testée.
-- **Brochage du port déduit**, pas mesuré : les broches 3/4 et 5/7 peuvent être inversées.
-- **Réveil depuis la base** : le robot (app 3.5.62) est probablement trop ancien pour se réveiller par BRC (la spec parle du firmware 3.8.2 ou plus). Solutions de repli dans le TUTORIEL, section 16 (appui sur CLEAN, etc.).
+- **Les essais sur le vrai robot restent à faire**. La compilation et les régressions logicielles ont été vérifiées sur banc simulé.
+- **Brochage physique du robot à mesurer** avant tout raccordement.
+- **Réveil depuis la base** : l’interface série doit être au moins en version 3.8.2 ou STM32 3.7.7. La version Wi-Fi affichée dans l’app ne permet pas de trancher. Solutions de repli dans le TUTORIEL, section 16 (appui sur CLEAN, etc.).
 - **Carte grossière** : en simulation, les murs sont placés entre 6 et 43 cm de leur vraie place ; la dérive d'odométrie du Roomba 600 n'est pas mesurée, une calibration est indispensable.
 - **Boîtier** : ses STL sont prêts, mais il n'a pas été imprimé ni essayé sur le robot ; la position du port et les hauteurs du dessus sont estimées sur photo.
 - **Hauteur** : avec le boîtier, le robot monte à environ 109 mm et peut ne plus passer sous certains meubles bas. Le retour à la base est aussi à tester (le boîtier ne doit pas gêner la tourelle IR).
@@ -357,15 +353,15 @@ Détails : [`TUTORIEL.md`](TUTORIEL.md), section 0.
 | Dossier / fichier | Rôle | Statut |
 |---|---|---|
 | [`TUTORIEL.md`](TUTORIEL.md) | tutoriel pas à pas, sourcé, de l'ouverture du robot à la carte | rédigé, à compléter avec les vraies photos |
-| [`docs/ETAT_AVANCEMENT.md`](docs/ETAT_AVANCEMENT.md) | où en est le projet, risques, prochaines étapes | à jour au 18/11/2026 |
-| [`firmware/`](firmware) | config ESPHome (`roomba.yaml`) et composant C++ `roomba_oi` | écrit, **non compilé** |
-| [`ha/`](ha) | package Home Assistant, tableau de bord, carte manette | écrit, **non testé** |
-| [`mapper/`](mapper) | grille d'occupation, rendu PNG, app AppDaemon, simulateur | cœur testé en simulation, app AppDaemon non testée |
+| [`docs/ETAT_AVANCEMENT.md`](docs/ETAT_AVANCEMENT.md) | où en est le projet, risques, prochaines étapes | à jour pour la version 0.1.0 |
+| [`firmware/`](firmware) | config ESPHome (`roomba.yaml`) et composant C++ `roomba_oi` | compilé avec ESPHome 2025.8.4 |
+| [`ha/`](ha) | package Home Assistant, tableau de bord, carte manette | testé avec des entités simulées sous Home Assistant 2026.11.0 |
+| [`mapper/`](mapper) | grille d'occupation, rendu PNG, app AppDaemon, simulateur | simulation et sauvegarde testées, MQTT à valider sur l’installation |
 | [`hardware/`](hardware) | schéma électrique, plan de la perfboard, câblage, brochage du port de Dimitri, boîtier 3D paramétrique ([`enclosure.scad`](hardware/enclosure.scad)) et ses STL ([`hardware/stl/`](hardware/stl)) | brochage déduit, à confirmer au multimètre ; boîtier compilé mais pas encore imprimé |
 | [`docs/`](docs) | photos du démontage, aperçus 3D du boîtier, vignettes des pièces | — |
 | [`tools/schemas.py`](tools/schemas.py) | génère le schéma électrique et le plan de la perfboard (`hardware/*.svg`) | testé |
 | [`tools/progression.py`](tools/progression.py) | recalcule la barre de progression à partir de la feuille de route | testé |
-| [`.github/workflows/progression.yml`](.github/workflows/progression.yml) | Action GitHub qui relance ce script à chaque push touchant le README | à valider au premier passage |
+| [`.github/workflows/progression.yml`](.github/workflows/progression.yml) | Action GitHub qui relance ce script à chaque push touchant le README | exécution vérifiée |
 | [`roomba-696-handoff.md`](roomba-696-handoff.md) | notes et sources de départ | référence |
 
 Licence : **pas encore choisie**.

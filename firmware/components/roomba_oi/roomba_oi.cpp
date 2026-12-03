@@ -14,6 +14,9 @@ static const char *const TAG = "roomba_oi";
 // Paquets demandes dans le flux (opcode 148). Total des donnees = 38 octets.
 static const uint8_t STREAM_IDS[] = {7, 9, 10, 11, 12, 18, 21, 22, 23, 24, 25, 26, 34, 35, 43, 44};
 
+static constexpr uint32_t CONTROL_FRAME_MS = 250;
+static constexpr uint32_t DRIVE_TIMEOUT_MS = 400;
+
 static const float MM_PER_COUNT = 3.14159265f * 72.0f / 508.8f;  // ~0,4445 mm
 static const float DEG2RAD = 0.017453293f;
 static const float HALF_PI = 1.57079633f;
@@ -56,6 +59,7 @@ void RoombaOI::dump_config() {
 }
 
 void RoombaOI::init_() {
+  if (manual_ || stopping_ || locating_ || capturing_) return;
   last_init_ms_ = millis();
   this->write_byte(128);  // START -> Passive
   this->set_timeout("stream_cfg", 60, [this]() {
@@ -75,12 +79,23 @@ void RoombaOI::pulse_brc_() {
 
 bool RoombaOI::stream_ok() const { return last_frame_ms_ != 0 && (millis() - last_frame_ms_) < 1500; }
 
+bool RoombaOI::control_ready_() const {
+  return !capturing_ && last_frame_ms_ != 0 && (millis() - last_frame_ms_) < CONTROL_FRAME_MS;
+}
+
 void RoombaOI::wake() {
+  if (manual_ || stopping_ || locating_ || capturing_) return;
   this->pulse_brc_();
   this->set_timeout("wake_init", 300, [this]() { this->init_(); });
 }
 
 void RoombaOI::loop() {
+  // Couper la session avant de consommer d'eventuelles trames accumulees.
+  if (manual_ && (!control_ready_() || millis() - last_drive_ms_ >= DRIVE_TIMEOUT_MS)) {
+    ESP_LOGW(TAG, "Session manuelle expiree");
+    manual_mode(false);
+  }
+
   // 1) lecture du flux
   int budget = 128;
   while (this->available() && budget-- > 0) {
@@ -120,32 +135,18 @@ void RoombaOI::loop() {
     last_keepalive_ms_ = now;
     pulse_brc_();
   }
-
-  // 4) watchdog manette
-  if (manual_) {
-    if ((cmd_l_ != 0 || cmd_r_ != 0) && (now - last_drive_ms_) > 400) {
-      ESP_LOGW(TAG, "Watchdog manette : arret");
-      send_drive_(0, 0);
-    }
-    if ((now - last_drive_ms_) > 30000) {
-      ESP_LOGI(TAG, "Fin de session manuelle -> Passive");
-      manual_ = false;
-      this->write_byte(128);
-    }
-    // le robot a quitte Safe tout seul (falaise, roue levee, chargeur...)
-    if (mode_ == 1 && (now - manual_since_) > 800) {
-      manual_ = false;
-      cmd_l_ = cmd_r_ = 0;
-    }
-  }
 }
 
 void RoombaOI::read_version() {
-  if (!stream_ok()) {
-    ESP_LOGW(TAG, "Robot endormi : reveille-le d'abord (bouton CLEAN) puis relance");
+  if (!control_ready_() || manual_ || stopping_ || locating_ || current_ma_ < -300) {
+    ESP_LOGW(TAG, "Lecture de version disponible avec un robot eveille et immobile");
     return;
   }
-  manual_ = false;
+  this->cancel_timeout("cmd_send");
+  this->cancel_timeout("wake_init");
+  this->cancel_timeout("stream_cfg");
+  last_frame_ms_ = 0;
+  enc_init_ = false;
   ver_buf_.clear();
   capturing_ = true;
   capture_start_ = millis();
@@ -189,6 +190,14 @@ void RoombaOI::feed_(uint8_t b) {
 }
 
 void RoombaOI::handle_frame_(const uint8_t *p, uint8_t len) {
+  // Seul le flux complet demandé peut rafraîchir la télémétrie de pilotage.
+  uint8_t end = 0;
+  for (uint8_t id : STREAM_IDS) {
+    if (end + 1 + pkt_len(id) > len || p[end] != id) return;
+    end += 1 + pkt_len(id);
+  }
+  if (end != len) return;
+
   uint32_t now = millis();
   bool have_enc_l = false, have_enc_r = false;
   uint16_t el = 0, er = 0;
@@ -223,6 +232,20 @@ void RoombaOI::handle_frame_(const uint8_t *p, uint8_t len) {
     i += l;
   }
   last_frame_ms_ = now;
+  if (manual_) {
+    if (wheeldrops_ || cliffs_ || sources_ || (mode_ != 2 && (manual_safe_ || now - manual_since_ >= 200))) {
+      manual_mode(false);
+    } else if (mode_ == 2) {
+      manual_safe_ = true;
+      if (bumps_ && (cmd_l_ > 0 || cmd_r_ > 0)) send_drive_(0, 0);
+    }
+  }
+
+  if (stopped_ && !stopping_) {
+    if (current_ma_ >= -300) stop_settled_ = true;
+    if (stop_settled_ && mode_ == 1 && current_ma_ < -300 && have_enc_l && have_enc_r &&
+        enc_init_ && (el != enc_l_ || er != enc_r_)) stopped_ = false;
+  }
   if (have_enc_l && have_enc_r) update_pose_(el, er, now);
 
   // front montant de pare-chocs -> instantane de pose
@@ -318,44 +341,68 @@ void RoombaOI::reset_pose() {
 }
 
 float RoombaOI::get_battery_pct() const {
-  if (capacity_mah_ == 0) return 0;
+  if (!stream_ok() || capacity_mah_ == 0) return NAN;
   float p = 100.0f * charge_mah_ / capacity_mah_;
   return p > 100 ? 100 : p;
 }
 
 void RoombaOI::command_(uint8_t opcode) {
+  if (stopping_ || locating_ || capturing_) return;
   uint32_t delay = 0;
-  if (!stream_ok()) {
-    pulse_brc_();
-    this->set_timeout("cmd_init", 300, [this]() { this->init_(); });
-    delay = 500;
-  } else if (manual_) {
-    send_drive_(0, 0);
-    this->write_byte(128);
-    manual_ = false;
+  if (manual_) {
+    manual_mode(false);
     delay = 80;
   }
-  returning_ = (opcode == 143);
-  this->set_timeout("cmd_send", delay, [this, opcode]() { this->write_byte(opcode); });
+  if (!control_ready_()) {
+    wake();
+    delay = 900;
+  }
+  this->set_timeout("cmd_send", delay, [this, opcode]() {
+    if (!control_ready_() || manual_ || stopping_ || locating_) return;
+    stopped_ = false;
+    returning_ = (opcode == 143);
+    this->write_byte(opcode);
+  });
 }
 
 void RoombaOI::stop() {
-  // Safe prend la main sur n'importe quel cycle (nettoyage ou recherche de base), puis Passive
+  // Annuler aussi les commandes attendant un réveil ou la fin d'un bip.
+  this->cancel_timeout("cmd_send");
+  this->cancel_timeout("locate_song");
+  this->cancel_timeout("locate_play");
+  this->cancel_timeout("locate_back");
+  this->cancel_timeout("wake_init");
+  const bool was_locating = locating_;
+  locating_ = false;
   returning_ = false;
-  if (!stream_ok()) return;
+  stopped_ = true;
+  stop_settled_ = false;
+
+  if (stopping_ || capturing_) return;
+  if (manual_) {
+    manual_mode(false);
+    return;
+  }
+  if (last_frame_ms_ == 0 && !was_locating) return;
+
+  // Safe interrompt un nettoyage autonome. Retourner ensuite en Passive.
+  stopping_ = true;
   this->write_byte(131);
   this->set_timeout("stop_zero", 50, [this]() {
-    this->send_drive_(0, 0);
+    send_drive_(0, 0);
     this->set_timeout("stop_passive", 100, [this]() {
       this->write_byte(128);
-      this->manual_ = false;
+      stopping_ = false;
     });
   });
 }
 
 void RoombaOI::locate() {
-  // Play (141) n'est autorise qu'en Safe/Full (spec OI) : Safe, melodie, puis retour en Passive.
-  if (!stream_ok() || manual_) return;
+  // Play (141) nécessite Safe. Pendant un nettoyage, Safe interromprait le cycle.
+  if (!control_ready_() || manual_ || stopping_ || locating_ || returning_ || current_ma_ < -300) return;
+  this->cancel_timeout("cmd_send");
+  this->cancel_timeout("wake_init");
+  locating_ = true;
   this->write_byte(131);
   this->set_timeout("locate_song", 40, [this]() {
     const uint8_t song[] = {140, 0, 4, 72, 16, 79, 16, 72, 16, 79, 16};
@@ -363,29 +410,34 @@ void RoombaOI::locate() {
     this->set_timeout("locate_play", 30, [this]() {
       const uint8_t play[] = {141, 0};
       this->write_array(play, sizeof(play));
-      this->set_timeout("locate_back", 1500, [this]() { this->write_byte(128); });
+      this->set_timeout("locate_back", 1500, [this]() {
+        this->write_byte(128);
+        locating_ = false;
+      });
     });
   });
 }
 
 void RoombaOI::manual_mode(bool on) {
-  if (on) {
-    if (!stream_ok()) {
-      wake();
-      return;
-    }
-    if (!manual_) {
-      this->write_byte(131);  // SAFE
-      manual_ = true;
-      returning_ = false;
-      manual_since_ = millis();
-    }
-    last_drive_ms_ = millis();
-  } else if (manual_) {
+  if (!on) {
+    if (!manual_) return;
     send_drive_(0, 0);
     this->write_byte(128);
     manual_ = false;
+    manual_safe_ = false;
+    return;
   }
+  if (manual_ || stopping_ || locating_ || !control_ready_() || wheeldrops_ || cliffs_ || sources_) return;
+  if (mode_ != 1) return;  // attendre un état Passive confirmé
+  this->cancel_timeout("cmd_send");
+  this->cancel_timeout("wake_init");
+  this->write_byte(131);
+  manual_ = true;
+  manual_safe_ = false;
+  returning_ = false;
+  stopped_ = true;
+  stop_settled_ = false;
+  manual_since_ = last_drive_ms_ = millis();
 }
 
 void RoombaOI::send_drive_(int l, int r) {
@@ -398,19 +450,27 @@ void RoombaOI::send_drive_(int l, int r) {
 }
 
 void RoombaOI::drive(int left, int right) {
-  if (!manual_) manual_mode(true);
   if (!manual_) return;
+  if (!control_ready_() || millis() - last_drive_ms_ >= DRIVE_TIMEOUT_MS) {
+    manual_mode(false);
+    return;
+  }
+  if (!manual_safe_ || mode_ != 2) return;
   if (left > max_speed_) left = max_speed_;
   if (left < -max_speed_) left = -max_speed_;
   if (right > max_speed_) right = max_speed_;
   if (right < -max_speed_) right = -max_speed_;
   // en Safe, les pare-chocs ne coupent pas les moteurs : interdire d'avancer contre un obstacle
-  if (bumps_ != 0 && left > 0 && right > 0) left = right = 0;
+  if (bumps_ != 0 && (left > 0 || right > 0)) left = right = 0;
   last_drive_ms_ = millis();
   send_drive_(left, right);
 }
 
 void RoombaOI::drive_xy(float forward, float turn) {
+  if (!std::isfinite(forward) || !std::isfinite(turn)) {
+    manual_mode(false);
+    return;
+  }
   if (forward > 1) forward = 1;
   if (forward < -1) forward = -1;
   if (turn > 1) turn = 1;
@@ -425,9 +485,9 @@ void RoombaOI::drive_xy(float forward, float turn) {
 std::string RoombaOI::get_activity() const {
   if (!stream_ok()) return "asleep";
   if (manual_) return "manual";
-  if (is_docked()) return is_charging() ? "charging" : "docked";
+  if (sources_) return is_charging() ? "charging" : "docked";
+  if (stopped_) return "paused";
   if (mode_ == 1 && current_ma_ < -300) return returning_ ? "returning" : "cleaning";
-  if ((sources_ & 0x01) != 0) return is_charging() ? "charging" : "docked";
   return "idle";
 }
 

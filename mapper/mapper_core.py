@@ -69,6 +69,7 @@ class OccupancyMap:
     def notify_docked(self) -> None:
         """Le firmware remet la pose a zero sur la base : la correction du mapper repart de zero."""
         self.offset = [0.0, 0.0]
+        self.last_pose = None
 
     def _match_wall(self, x: float, y: float, theta_deg: float) -> None:
         """Contact plat (cap recale sur 0/90/180/270) : cale la position sur les murs deja connus.
@@ -92,9 +93,11 @@ class OccupancyMap:
                 return
         lines.append([c, 1])
 
-    def add_pose(self, x: float, y: float, theta_deg: float) -> None:
+    def add_pose(self, x: float, y: float, theta_deg: float) -> bool:
         x += self.offset[0]
         y += self.offset[1]
+        if self.last_pose == (x, y, theta_deg):
+            return False
         if self.last_pose is not None:
             lx, ly, _ = self.last_pose
             dist = math.hypot(x - lx, y - ly)
@@ -112,6 +115,7 @@ class OccupancyMap:
         self.trail.append((x, y))
         self.last_pose = (x, y, theta_deg)
         self.dirty = True
+        return True
 
     def _stamp(self, x: float, y: float) -> None:
         cx, cy = _cell(x), _cell(y)
@@ -259,6 +263,9 @@ class OccupancyMap:
         data = {
             "visited": [[k[0], k[1], v] for k, v in self.visited.items()],
             "hits": [[k[0], k[1], v] for k, v in self.hits.items()],
+            "flat_hits": [[k[0], k[1], v] for k, v in self.flat_hits.items()],
+            "lines": self.lines,
+            "offset": self.offset,
             "trail": list(self.trail)[-1500:],
         }
         tmp = path + ".tmp"
@@ -270,11 +277,24 @@ class OccupancyMap:
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-        except (OSError, ValueError):
+            visited = {(a, b): c for a, b, c in data.get("visited", [])}
+            hits = {(a, b): c for a, b, c in data.get("hits", [])}
+            flat_hits = {(a, b): c for a, b, c in data.get("flat_hits", [])}
+            lines = {int(k): [[float(pos), int(n)] for pos, n in values]
+                     for k, values in data.get("lines", {}).items()}
+            x, y = data.get("offset", [0.0, 0.0])
+            if not all(math.isfinite(v) for v in (x, y)):
+                return False
+            trail = deque(((float(x), float(y)) for x, y in data.get("trail", [])), maxlen=4000)
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError):
             return False
-        self.visited = {(a, b): c for a, b, c in data.get("visited", [])}
-        self.hits = {(a, b): c for a, b, c in data.get("hits", [])}
-        self.trail = deque((tuple(p) for p in data.get("trail", [])), maxlen=4000)
+        self.visited = visited
+        self.hits = hits
+        self.flat_hits = flat_hits
+        self.lines = lines
+        self.offset = [x, y]
+        self.trail = trail
+        self.last_pose = None
         self.dirty = True
         return True
 

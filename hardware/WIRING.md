@@ -14,16 +14,16 @@
 Le brochage du connecteur se lit dans la spec (PDF dans `roomba-696-handoff.md`). Vérifier le sens du connecteur avant de souder.
 
 ### Position des trous sur Dimitri (déduite, à confirmer au multimètre)
-Image annotée : [`brochage_port_dimitri.png`](brochage_port_dimitri.png). La spec OI 2021, p. 3, donne un schéma « vue de dessus du connecteur femelle » :
+La [spécification OI iRobot 2021, p. 3](https://cdn.hackaday.io/files/1835247851890816/2021-04-13_iRobot_Roomba_600_Open_Interface_Spec-3.pdf#page=3) montre la prise **femelle vue de dessus**, encoche en haut. Oriente ce repère comme le port du robot, puis vérifie aussi la correspondance avec les fils de ta fiche mâle au multimètre.
 
 ```
-Schéma de la spec (encoche en haut)          Sur Dimitri (photo, encoche en bas à gauche)
-        6                                               
-   7    6    5      rangée de 3                  3 en haut à gauche, 1 en haut, 2 à droite,
-   4   [ ]   3      2 trous + clé centrale        5 à gauche, 6 et 7 en bas à gauche, 4 en bas à droite
-     2     1        rangée de 2                   (voir l'image annotée pour la position exacte)
+          encoche
+    7       6       5
+  4       [ clé ]       3
+      2           1
 ```
-Seule la symétrie du schéma et la position de l'encoche ont servi : **1 et 2** (Vpwr) sont sûrs ; **6** (GND) est sûr (au centre de la rangée de 3, côté encoche). **3/4** et **5/7** peuvent être inversés si le schéma de la spec est en réalité une vue de dessous : à vérifier avant de relier les données (voir TUTORIEL).
+
+Repère les masses par continuité, batterie retirée, puis mesure Vpwr en tension continue comme indiqué dans le [tutoriel](../TUTORIEL.md#6-mesures-de-sécurité-au-multimètre). Identifie TXD avant tout raccordement de signal, par l'orientation de la fiche et, en cas de doute, par observation du signal avec une sonde haute impédance compatible 5 V. Une inversion peut relier le TX 5 V du Roomba directement au GPIO6 en sortie. Évite tout essai par permutation.
 
 ## Schéma
 
@@ -45,7 +45,7 @@ Roomba pin 6/7 (GND) ─► Mini360 IN-  ── GND commun ── Mini360 OUT- �
 Roomba pin 4 (TXD, 5 V) ──[ 5 kΩ ]──┬──► ESP GPIO7 (RX)
                                     [ 10 kΩ ]
                                      └── GND
-Roomba pin 3 (RXD)  ◄── ESP GPIO6 (TX)        (3,3 V suffit pour un niveau haut du Roomba)
+Roomba pin 3 (RXD)  ◄── ESP GPIO6 (TX)        (compatibilité du niveau haut 3,3 V à confirmer sur le 696)
 
 Roomba pin 5 (BRC)  ◄── collecteur NPN (BC547 / 2N2222)
                           émetteur ──► GND

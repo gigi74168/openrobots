@@ -35,7 +35,7 @@ api:
   encryption:
     key: !secret api_key
   actions:
-    # Pilotage direct (mm/s, -500..500, borne par "Vitesse max manuelle")
+    # Après manual_mode(enable: true), pilotage direct en mm/s, borné par le réglage de vitesse.
     - action: drive
       variables:
         left: int

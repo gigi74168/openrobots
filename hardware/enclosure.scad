@@ -38,10 +38,10 @@ feet_out_h = 5.2;            // cales posees dans la piste du port, plus basse (
 feet_d = 10;
 plug_hole_d = 20;            // passage de la fiche mini-DIN coudee
 
-post_d = 6; screw_d = 2.4; screw_head_d = 4.2;     // vis M2 x 10 auto-taraudeuses
+post_d = 6; screw_pilot_d = 1.65; screw_clearance_d = 3; screw_head_d = 4.2;  // vis M2 dans le plastique
 
 // ---------- Perfboard et composants (coordonnees sur la plaque, en mm) ----------
-board_l = 50; board_w = 40; board_t = 1.6; board_post_h = 5; board_hole = 2.2;
+board_l = 50; board_w = 40; board_t = 1.6; board_post_h = 5;
 plate_v0 = 62;               // distance du bord de plaque au centre du robot, le long de l'axe
 header_h = 2.5;
 esp  = [0.5,  6, 22.52, 18, 1  ];   // x, y, longueur, largeur, epaisseur ; USB-C cote x = 0
@@ -79,12 +79,12 @@ module box() {
   // plots du couvercle
   at_box() for (p = post_uv()) translate([p[0], p[1], floor_t - 0.01]) difference() {
     cylinder(d=post_d, h=inner_h - lip_h - 0.5, $fn=24);
-    translate([0, 0, 2]) cylinder(d=screw_d, h=inner_h, $fn=16);
+    translate([0, 0, 2]) cylinder(d=screw_pilot_d, h=inner_h, $fn=16);
   }
   // plots de la perfboard
   at_plate() for (x = [2.5, board_l - 2.5], y = [2.5, board_w - 2.5]) translate([x, y, floor_t - 0.01]) difference() {
     cylinder(d=5, h=board_post_h, $fn=20);
-    translate([0, 0, 1]) cylinder(d=board_hole, h=board_post_h, $fn=16);
+    translate([0, 0, 1]) cylinder(d=screw_pilot_d, h=board_post_h, $fn=16);
   }
   // serre-cable : 2 plots, un collier passe entre eux
   at_box() for (s = [-1, 1]) translate([s*5, 112, floor_t - 0.01]) cylinder(d=4, h=6, $fn=16);
@@ -114,8 +114,8 @@ module lid() {
     }
     // vis M2, fraisees
     at_box() for (p = post_uv()) {
-      translate([p[0], p[1], -lip_h - 1]) cylinder(d=screw_d + 0.6, h=lid_t + lip_h + 2, $fn=16);
-      translate([p[0], p[1], lid_t - 1.2]) cylinder(d1=screw_d + 0.6, d2=screw_head_d, h=1.21, $fn=24);
+      translate([p[0], p[1], -lip_h - 1]) cylinder(d=screw_clearance_d, h=lid_t + lip_h + 2, $fn=16);
+      translate([p[0], p[1], lid_t - 1.2]) cylinder(d1=screw_clearance_d, d2=screw_head_d, h=1.21, $fn=24);
     }
     // aeration au-dessus du Mini360
     at_plate() for (y = [mini[1] + 1.5 : 3 : mini[1] + mini[3]]) translate([mini[0] + 1, y - 0.8, -lip_h - 1]) cube([15, 1.6, lid_t + lip_h + 2]);

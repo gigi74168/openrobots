@@ -81,6 +81,7 @@ class RoombaOI : public Component, public uart::UARTDevice {
   std::string get_charge_text() const;
 
  protected:
+  bool control_ready_() const;
   void init_();
   void pulse_brc_();
   void command_(uint8_t opcode);
@@ -132,6 +133,11 @@ class RoombaOI : public Component, public uart::UARTDevice {
 
   // pilotage / cycle de vie
   bool manual_{false};
+  bool manual_safe_{false};
+  bool stopping_{false};
+  bool locating_{false};
+  bool stopped_{false};
+  bool stop_settled_{false};
   bool returning_{false};
   uint32_t manual_since_{0};
   uint32_t last_drive_ms_{0};

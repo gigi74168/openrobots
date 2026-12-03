@@ -94,7 +94,7 @@ Si le « 3.5.62 » de l'app était le même numéro que celui de la carte mère,
 | Cas | Conséquence | Que faire |
 |---|---|---|
 | Version série ≥ 3.7.7 / 3.8.2 | Réveil par BRC fonctionne | Rien de spécial |
-| Version série < 3.8.2 (probable) | Pas de réveil par BRC sur la base | Section 16 : on **empêche** le sommeil, on **prévient** si il dort, et on prévoit une solution matérielle optionnelle |
+| Version série antérieure à 3.8.2 / STM32 3.7.7 | Pas de réveil par BRC sur la base | Section 16 : le maintien d’éveil est à vérifier. Home Assistant prévient si le flux série est absent. |
 
 > Un retour de terrain contradictoire existe : sur des 650 récentes, le robot s'endort au bout d'~1 minute sur la base et BRC ne le réveille pas [S5]. D'où la section 16.
 
@@ -111,7 +111,7 @@ Si le « 3.5.62 » de l'app était le même numéro que celui de la carte mère,
 | **2 transistors NPN** (BC547 ou 2N2222) | commander BRC (+1 de rechange) | < 1 € |
 | **Résistances** : 1 kΩ ×2, 4,7 kΩ ou 5,1 kΩ ×2, 10 kΩ ×2 | diviseur de tension, base du transistor | ~1 € |
 | **Condensateur 470-1000 µF 16 V** | stabilise l'alim | < 1 € |
-| **Fiche mini-DIN mâle coudée** (7 ou 8 broches), ou **câble OI/Create 2** à recouper (ex. Adafruit 2438 [S10], non lu en détail) | liaison au robot, la fiche descend dans le port par le fond du boîtier (étape 10.2) | ~3-6 € |
+| **Fiche mini-DIN mâle coudée** (7 broches), ou **câble OI/Create 2** à recouper (ex. Adafruit 2438 [S10], non lu en détail) | liaison au robot, la fiche descend dans le port par le fond du boîtier (étape 10.2) | ~3-6 € |
 | **Perfboard (plaque à trous) ≈ 50×40 mm**, fil de câblage fin, gaine thermorétractable | assemblage | ~2-3 € |
 | **Câble USB-C DE DONNÉES** (pas un câble de charge seule) | flasher l'ESP [S14b] | — |
 | **Vis M2** : 4 × M2×10 auto-taraudeuses (couvercle), 4 × M2×6 (perfboard) | boîtier | ⚠ non relevé |
@@ -207,7 +207,7 @@ La **première compilation est longue (5-15 min)** : ESPHome télécharge la cha
 ✅ **Tu dois voir :** à la fin, des logs qui défilent avec `WiFi Connected`, une adresse IP, et « API client connected » plus tard.
 
 ### 4.4 Premières erreurs possibles (et correction)
-Ce firmware n'a **pas été compilé** par moi. Il est normal d'avoir peut-être des erreurs. Procédure :
+Le firmware a été compilé avec ESPHome 2025.8.4. Si ta compilation échoue :
 1. **Lis la première erreur** (les suivantes en découlent), souvent juste avant `ERROR`.
 2. Erreurs YAML (`mapping values are not allowed`, `Unknown key`) : problème d'indentation ou de nom de clé. Compare avec la doc du composant concerné (liens en [S14][S16]).
 3. Erreurs C++ dans `components/roomba_oi/roomba_oi.cpp` : copie-colle l'erreur complète dans la conversation, je la corrige.
@@ -293,7 +293,7 @@ Pour accéder au port, ce n'est **pas nécessaire** sur Dimitri. Garde ces infos
 
 ## 6. Mesures de sécurité au multimètre
 
-> **Pourquoi :** la numérotation des broches **vue de face n'est pas confirmée** par les sources (une discussion HA parle de pins « 1 à 7 de haut en bas » [S22], la spec Create 2 numérote vue du dessus de la prise femelle, certains câbles ont une numérotation inversée). **Tu dois vérifier au multimètre.**
+> **Pourquoi :** le schéma iRobot montre la prise femelle vue de dessus. Il reste à confirmer son orientation et la correspondance avec les fils de ta fiche sur Dimitri.
 
 ### 6.1 Réglages de base du multimètre [S23]
 - **Tension continue (V avec trait droit)** : câble noir sur **COM**, rouge sur **VΩ**. Se mesure **en parallèle** (sondes aux deux points).
@@ -320,17 +320,10 @@ Pour accéder au port, ce n'est **pas nécessaire** sur Dimitri. Garde ces infos
 ### 6.4 Nommer RXD / TXD / BRC
 Avec la spec [S1 p.3] : 3 = RXD (entrée du robot), 4 = TXD (sortie du robot), 5 = BRC, 6 et 7 = GND.
 
-Les trous **ne sont pas alignés dans l'ordre 1 → 7** : leur position sur Dimitri a été **déduite** du schéma de la spec posé sur la photo, voir l'image ci-dessous et `hardware/WIRING.md`.
+Le [repère de la prise femelle](hardware/WIRING.md#position-des-trous-sur-dimitri-déduite-à-confirmer-au-multimètre) se lit depuis le dessus, encoche en haut. Avec la batterie retirée, vérifie aussi la continuité des fils de ta fiche pour relever à quel trou ils correspondent.
 
-<p align="center"><img src="hardware/brochage_port_dimitri.png" alt="Brochage déduit du port de Dimitri" width="55%"></p>
+En cas de doute sur TXD, confirme l’émission avec une sonde haute impédance compatible 5 V avant de raccorder l’ESP. Un multimètre permet de vérifier les masses et les tensions, mais la tension au repos seule ne distingue pas toujours les trois signaux. **Ne permute pas TXD et RXD pour essayer**. Le TX 5 V du robot pourrait être relié directement à la sortie GPIO6. Termine le repérage avant l’essai série.
 
-- **Sûr** (symétrie des trous et position de l'encoche) : 1 et 2 = Vpwr, 6 = GND. Les mesures 6.2 et 6.3 doivent le confirmer.
-- **Incertain** : **3 et 4** (RXD/TXD) et **5 et 7** (BRC/GND) peuvent être inversés si le schéma de la spec est une vue de dessous.
-
-Pour trancher **sans risque** :
-- Le contact parmi 5/7 qui **bippe avec la masse** (6.2) est le GND (7) ; l'autre est BRC (5).
-- Pour 3/4 : à l'étape 8, câble-les dans un sens. Si « Flux robot actif » reste à `off`, **inverse-les**. Une inversion de TX et RX est sans danger : les deux côtés restent en basse tension.
-- En cas de doute, **ne branche pas** : redemande-moi avec une photo.
 
 ---
 
@@ -358,7 +351,7 @@ Le même schéma en texte et ses notes sont dans `hardware/WIRING.md`. Résumé 
 | Mini360 **OUT–** | ESP32 **GND** | |
 | Condensateur 470-1000 µF | entre OUT+ et GND, **au plus près de l'ESP** | stabilise les pics Wi-Fi ; **respecte la polarité** (bande = –) |
 | Robot pin 4 (TXD, 5 V) | → **5 kΩ** → point milieu → **ESP GPIO7 (RX)** ; point milieu → **10 kΩ** → GND | diviseur : 5 V × 10/(5+10) = **3,33 V** |
-| Robot pin 3 (RXD) | ← **ESP GPIO6 (TX)** | un 3,3 V suffit comme niveau haut (⚠ constaté par plusieurs projets [S25], pas par la spec) |
+| Robot pin 3 (RXD) | ← **ESP GPIO6 (TX)** | niveau haut 3,3 V signalé compatible par certains projets [S25], à vérifier sur le 696 |
 | Robot pin 5 (BRC) | ← **collecteur** du NPN | |
 | NPN **émetteur** | GND | |
 | NPN **base** | ← **1 kΩ** ← **ESP GPIO10** | GPIO10 à 1 = BRC tiré à 0 V |
@@ -385,7 +378,7 @@ Multimètre en **continuité, tout débranché** :
 3. Branche l'USB à l'ESP **en plus** ? ⚠ **Non** : ne branche pas USB **et** 5 V Mini360 en même temps (⚠ pratique courante : la SuperMini a une protection selon les vendeurs, mais je n'ai pas de source) → utilise **l'un ou l'autre**.
 
 ### 7.5 Implanter les composants sur la perfboard (pour le boîtier)
-Le boîtier attend une **perfboard de 50 × 40 mm**, vissée par ses 4 coins. Coupe-la à la bonne taille et perce 4 trous de **2,2 mm** à **2,5 mm des bords** (une vis M2×6 par coin). Garde libre un carré de **5 mm** autour de chaque trou.
+Le boîtier attend une **perfboard de 50 × 40 mm**, vissée par ses 4 coins. Les plots du boîtier ont des avant-trous de 1,65 mm pour les vis M2. Vérifie la prise sur un essai d’impression. Coupe-la à la bonne taille et perce 4 trous de **2,2 mm** à **2,5 mm des bords** (une vis M2×6 par coin). Garde libre un carré de **5 mm** autour de chaque trou.
 
 Le plan ci-dessous montre l'implantation et le câblage : **relie entre elles les pastilles qui portent le même numéro** (même couleur). La liste des pastilles de chaque réseau est à droite du plan.
 
@@ -410,12 +403,12 @@ Implantation prévue (coordonnées en mm depuis le coin de la plaque côté bout
 
 ## 8. Premier dialogue avec le Roomba (alimenté en USB)
 
-**But :** vérifier la liaison série **sans** utiliser l'alimentation du robot : on alimente l'ESP **en USB** (câble sur ton PC) et on relie **seulement** TX, RX, BRC et GND au robot. Ainsi aucune limite de 200 mA ne s'applique encore.
+**But :** vérifier la liaison série **sans** utiliser l'alimentation du robot : on alimente l'ESP **en USB** (câble sur ton PC) et on relie les **signaux déjà identifiés** et la masse. Le premier essai sert à lire la télémétrie, avant tout ordre de déplacement.
 
 ### 8.1 Câblage minimal
 - ESP32 branché en **USB sur le PC**.
 - **GND** du port robot ↔ **GND** de l'ESP.
-- Robot TXD → diviseur → GPIO7 ; GPIO6 → Robot RXD ; GPIO10 → 1 kΩ → base NPN, collecteur → BRC, émetteur → GND.
+- Robot TXD → diviseur → GPIO7 et GPIO6 → Robot RXD, une fois les signaux identifiés. Le transistor BRC peut être ajouté après le premier essai si nécessaire et uniquement après identification du contact.
 - **Pas de lien Vpwr** pour l'instant.
 - Batterie rebranchée dans le robot ; bague argentée retirée, robot posé stable. Le boîtier n'est **pas encore** monté : on teste à l'air libre.
 
@@ -431,8 +424,8 @@ Dans HA, regarde l'entité **« Flux robot actif »**.
 ✅ **Tu dois voir :** « Flux robot actif » = **on** et la **Tension batterie** ≈ **14-17 V** (batterie Li-ion 4S) puis **Batterie %** crédible [S1 p.23-26 pour les paquets de tension et de charge].
 ❌ **Sinon :**
 1. Appuie une fois sur **CLEAN** pour réveiller le robot. Observe : la spec indique que le Roomba s'endort et que **l'OI est désactivée pendant le sommeil** [S29].
-2. Appuie dans HA sur le bouton **« Réveiller »** (impulsion BRC + Start).
-3. Vérifie **les croisements** : TX du Roomba → RX de l'ESP, et inversement. **L'erreur n°1** : TX/RX inversés.
+2. Si le BRC a été identifié et raccordé, essaie **« Réveiller »** (impulsion BRC + Start).
+3. Vérifie hors tension la continuité du câble et le raccordement des fils identifiés à l’étape 6. Le TX du Roomba passe toujours par le diviseur.
 4. Vérifie le débit : le Roomba est à **115200 bauds, 8N1** par défaut [S1 p.4].
 5. Mesure TXD au multimètre : ~5 V au repos ? Sinon tu es peut-être sur le mauvais contact.
 
@@ -568,13 +561,13 @@ Les plages sont dans `schedule.aerobot_planning` (**Paramètres → Appareils et
 > Le déclencheur utilisé est un changement d'état de l'entité planning (`off → on`) ; la doc HA propose aussi les déclencheurs `schedule.block_started` / `block_ended` [S34] (⚠ non testé dans cette config).
 
 ### 12.4 Recharge automatique
-- **Fin de cycle** : si le robot passe de « cleaning » à « idle » plus de 20 s, HA envoie `return_to_base` (commande Seek Dock ; le robot va vers la base la prochaine fois qu'il capte ses faisceaux [S1 p.11]).
-- **Batterie critique** : sous 20 % (réglable), retour à la base.
-- **Charge** : sur la base en mode **Passive** le robot se recharge ; en **Safe/Full** il ne charge pas et se décharge [S1 p.4, 7]. **Le firmware repasse donc toujours en Passive après la manette** (30 s d'inactivité).
+- **Fin de cycle** : si le robot passe de `cleaning` à `idle` pendant 20 secondes, avec le flux actif et le robot hors base, HA demande le retour. « Arrêter » et « Pause » produisent l’état `paused` et annulent ce départ automatique.
+- **Batterie critique** : HA demande le retour dès qu’un nettoyage démarre avec une batterie déjà sous le seuil, ou quand la batterie franchit ce seuil pendant le nettoyage.
+- **Charge** : sur la base en mode **Passive** le robot se recharge ; en **Safe/Full** il ne charge pas et se décharge [S1 p.4, 7]. Le firmware demande le retour en Passive quand la session manuelle se termine.
 
 ### 12.5 Tableau de bord
 1. Copie `ha/www/aerobot-joystick-card.js` dans **`/config/www/`** (crée `www` ; **un redémarrage de HA est nécessaire** s'il n'existait pas) [S35].
-2. **Paramètres → Tableaux de bord → ⋮ → Ressources → Ajouter** : URL `/local/aerobot-joystick-card.js?v=1`, type **Module JavaScript** [S35]. (Active le **mode avancé** dans ton profil si le menu Ressources n'apparaît pas ; ⚠ exigence non vérifiée.)
+2. **Paramètres → Tableaux de bord → ⋮ → Ressources → Ajouter** : URL `/local/aerobot-joystick-card.js?v=2`, type **Module JavaScript** [S35]. (Active le **mode avancé** dans ton profil si le menu Ressources n'apparaît pas ; ⚠ exigence non vérifiée.)
 3. Nouveau tableau de bord → ⋮ → **Éditeur brut** → colle `ha/dashboard.yaml` sous `views:` (indente en conséquence).
 
 ---
@@ -618,11 +611,11 @@ Bouton **Aerobot : réinitialiser la carte** (input_button du package).
 ## 14. La manette (joystick)
 
 1. Le tableau de bord (étape 12.5) contient la carte **« Manette »**.
-2. Clique **« Mode manuel »** (passe le robot en **Safe**), puis **glisse** le rond bleu : le robot avance/tourne. **Relâche = arrêt.**
-3. Le firmware **coupe les moteurs si aucune commande n'arrive pendant ~400 ms** (la spec OI ne coupe rien d'elle-même ; ce filet est dans **notre** firmware). Après **30 s** sans commande, retour en Passive pour que la charge reprenne.
+2. Maintiens et glisse le rond bleu pour armer le mode **Safe** et piloter le robot. Relâcher, changer de vue ou quitter la fenêtre termine la session.
+3. Le firmware envoie un arrêt après **400 ms sans commande** ou **250 ms sans trame valide**. Après une coupure, relâche la manette puis recommence le geste. Sans la carte Lovelace, arme chaque nouvelle session avec `esphome.aerobot_manual_mode` avant d’envoyer `drive` ou `drive_xy`.
 4. **Réglage de vitesse** : entité « Vitesse max manuelle » (par défaut 200 mm/s).
-5. **Sécurités** : en Safe, le robot garde les **protections falaise/roue levée** ; le firmware **interdit d'avancer** si un pare-chocs est enfoncé [S1 p.7].
-6. Si les mouvements sont inversés, inverse `turn` ou `forward` dans `aerobot-joystick-card.js` (fonction `_send`).
+5. **Sécurités** : en Safe, le robot garde les **protections falaise/roue levée** ; le firmware coupe l’avance dès qu’un pare-chocs s’enfonce et autorise seulement le recul tant qu’il reste enfoncé [S1 p.7].
+6. Si les mouvements sont inversés, vérifie la correspondance gauche/droite et la configuration avant de reprendre les essais.
 ❌ **Si rien ne bouge :** vérifie dans les **Outils de développement → Actions** que `esphome.aerobot_drive_xy` existe. Sinon le nom d'action diffère : dans HA, les actions ESPHome s'appellent `esphome.<nom_de_l'appareil>_<action>` [S16].
 
 ---
@@ -654,7 +647,7 @@ La spec : **508,8 comptes par tour de roue**, roue 72 mm → ~0,4445 mm/compte [
 1. **Impulsion de maintien d'éveil** toutes les 50 s en Passive quand le robot ne nettoie pas (approche de la spec 2015). ⚠ **Efficacité à vérifier** sur Dimitri.
 2. **Détection du sommeil** : activité = « asleep » si plus de flux capteur.
 3. **Notification HA** si le planning démarre alors que le robot dort (« appuie sur CLEAN »).
-4. Tentatives de réveil toutes les 8 s (BRC + Start) — inutiles si le firmware est ancien, inoffensives sinon.
+4. Sans télémétrie, l’ESP retente BRC + Start toutes les 8 secondes environ.
 
 ### 16.3 Test à faire (important)
 1. Pose Dimitri sur la base, laisse-le **charger**. Dans HA, observe **« Activité »** pendant **30 minutes** puis **plusieurs heures**.
@@ -682,7 +675,7 @@ La spec : **508,8 comptes par tour de roue**, roue 72 mm → ~0,4445 mm/compte [
 | Port COM absent | câble « charge seule » / pilote | autre câble ; mode bootloader (4.2) |
 | Compilation : erreur C++ | code non testé | copie l'erreur → correction |
 | HA ne découvre pas l'appareil | Wi-Fi 5 GHz, mauvais SSID | 2,4 GHz ; ajoute par IP:6053 |
-| « Flux robot actif » = off | TX/RX inversés, robot endormi | croise ; CLEAN ; bouton « Réveiller » |
+| « Flux robot actif » = off | TX/RX inversés, robot endormi | vérifie le brochage sans permuter les fils, puis essaie CLEAN ou « Réveiller » |
 | Tension batterie absurde | mauvais niveau/diviseur | mesure TX (5 V) et le milieu du diviseur (3,3 V) |
 | ESP redémarre en boucle | pic de courant / alimentation faible | condensateur, Mini360 à 5,0 V, mesure mA |
 | Fusible du port déclenché | > 200 mA | attends, mesure, réduis |
@@ -690,7 +683,7 @@ La spec : **508,8 comptes par tour de roue**, roue 72 mm → ~0,4445 mm/compte [
 | Carte vide | AppDaemon non démarré, entités mal nommées | journaux AppDaemon ; `prefix` dans `apps.yaml` |
 | Carte déformée | cap/distance non calibrés | étape 15 |
 | Manette sans effet | nom d'action différent | Outils dév → Actions |
-| Robot reste en Safe | oubli de quitter le mode manuel | bouton « Quitter » ; 30 s d'inactivité → Passive |
+| Robot reste en Safe | oubli de quitter le mode manuel | bouton « Quitter le mode manuel », puis vérifier l’arrêt et le retour en Passive |
 | Le gabarit ne tombe pas sur le port | position estimée sur photo | corrige `port_r` / `port_a` (étape 10.1) |
 | La fiche ne rentre pas dans le port | logement trop étroit | autre fiche plus fine, ou option C (étape 5.6) |
 | Le boîtier se décolle | surface grasse, adhésif trop fin | dégraisser, adhésif plus épais, vérifier la hauteur des cales |
@@ -708,7 +701,7 @@ La spec : **508,8 comptes par tour de roue**, roue 72 mm → ~0,4445 mm/compte [
 - **Tolérance 5 V des GPIO ESP32-C3** : datasheet illisible lors de la recherche ; **considérer non tolérant**.
 - **Relation entre « 3.5.62 » (app) et le firmware série** : à lire par l'opcode 7 (étape 8.6).
 - **Efficacité du maintien d'éveil** sur la base pour un firmware ancien.
-- **Compilation** du firmware, **syntaxe `template: - vacuum:`** selon ta version de HA, **dossier des apps AppDaemon**, **installation de Pillow** sur AppDaemon, compatibilité **Python 3.14** avec ESPHome.
+- **Essais sur le robot**, **chaîne MQTT de bout en bout** et compatibilité avec les versions de Home Assistant et ESPHome autres que celles testées.
 - **Précision de la carte** sur le vrai robot (seule une simulation a été faite).
 - **Position exacte du port et hauteurs du dessus** du robot (pour caler le boîtier : gabarit `mock.stl`).
 - **Boîtier** : jamais imprimé ; tenue de l'adhésif sur le capot brillant, passage de la fiche dans le logement du port, effet sur la tourelle infrarouge et retour à la base, possibilité de remettre la bague argentée.
